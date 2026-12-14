@@ -1,0 +1,78 @@
+# <Project>
+
+<One line about the game.> UE 5.8, C++ module `<Project>`, class prefix `<Prefix>`.
+If you keep a development plan, it is in `ROADMAP.md`. When asked to continue, read it first.
+
+## Locations
+- Engine: `<EngineDir>` (launcher build: engine headers only, no engine .cpp files or templates)
+- Game data: `Content/Data/*.json`. Add numbers and types here first
+- Generated assets: <list what scripts in `Tools/AssetPipeline/` build, and say "do not edit them by hand in the editor">
+- PC: <CPU / RAM / GPU> (helps Claude judge how heavy a feature may be)
+
+## Rules
+- Never modify engine source (`.claude/settings.json` denies edits to the engine folder)
+- Before building a feature, check whether engine features, bundled plugins or permissively licensed OSS already do it. Writing it ourselves is the last resort
+- Downloads of assets or plugins: show the file name, source and size, and get the user's OK first, every time
+- When outside code or assets are copied or adapted, add them to `THIRD_PARTY_NOTICES.md`
+- A task is done when: the build succeeds, the automation tests and the smoke test PASS, the smoke test checks this task, and it is committed. Commit only after the user's OK
+- To add a feature use `/ue-feature`; to verify use `/ue-verify`
+- <Your own rules, e.g. "game logic runs on the server even in single player".>
+
+## Commands that check the rules (seconds, no build)
+`powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Checks\check_rules.ps1` -> the last line is `CHECKS RESULT PASS`. Run it before every commit after changing code or data (ue-verifier also runs it first). FAIL lines say what to fix.
+- `json`: every file in `Content/Data/*.json` parses as JSON
+- `assetrefs`: every `/Game/...` asset written in the JSON exists under `Content/`
+- `builders`: the scripts that rebuild generated assets are all present
+- `notices`: every folder under `Content/Art` is credited in `THIRD_PARTY_NOTICES.md`. When you add a folder, add it to the notices and to the script's `NoticesMap`
+- `forbidden`: <names that must never appear, if you use this check>
+- Engine edits are not checked here (the permission rule in `.claude/settings.json` blocks the edit itself)
+- When you add a rule in prose, see whether one more check in this script could enforce it
+
+## Things we do not do (reason and alternative)
+Read this table first when in doubt.
+
+| Do not | Why | Instead |
+|---|---|---|
+| Hand-edit generated assets in the editor | The next rebuild erases the change | Change the JSON or the script in `Tools/AssetPipeline/` and rerun it |
+| Build with the editor open | Live Coding blocks the build | Close the editor first |
+| Read automation test results from the console | They are not printed there | Read `Saved/Logs/<Project>.log` right after the run (the next launch moves it to a backup) |
+| Run the whole smoke test every time | Too slow | Run only the related stages with `-SmokeOnly=`. Run all of it when shared parts changed or when asked |
+| Run checks without `-SmokeNoSave` | It overwrites the real save | Always pass `-SmokeNoSave` |
+| Judge a new material on the first launch | Shaders are not compiled yet, so it looks grey | Look on the second launch |
+| Download silently | Agreed rule with the user | Show file name, source and size; get an OK |
+| <your own pitfalls> | | |
+
+## How to verify
+Verification is delegated to the `ue-verifier` subagent. Build and smoke-test logs are long, so only the result table comes back into this conversation.
+The commands themselves (PowerShell):
+
+```powershell
+$UE = "<EngineDir>"
+$UP = "<ProjectDir>\<Project>.uproject"
+$ED = "$UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+# 1. Build -> "Result: Succeeded" in the output
+& "$UE\Engine\Build\BatchFiles\Build.bat" <Project>Editor Win64 Development "-Project=$UP" -WaitMutex
+# 2. Automation tests (no window) -> results in Saved/Logs/<Project>.log
+& $ED $UP "-ExecCmds=Automation RunTests <TestFilter>;Quit" -unattended -nullrhi -nosplash
+# 3. Smoke test (a game window appears) -> "SMOKE RESULT PASS" in Saved/Logs/<Project>.log
+& $ED $UP -game -windowed -ResX=1280 -ResY=720 -unattended -Smoke=<seconds> -SmokeNoSave
+# 4. Load check (right after 3)
+& $ED $UP -game -windowed -ResX=1280 -ResY=720 -unattended -Smoke=60 -SmokeLoadCheck -SmokeNoSave
+```
+
+- Choose stages: add `"-SmokeOnly=Build,Combat"` (PowerShell needs quotes around an argument with a comma). Prerequisite stages are added automatically. The result is `SMOKE RESULT PASS (only ...)`. **While working, run only the stages related to what changed.** Once a check PASSes, do not run the same check a second time
+- Stage names: <list them>
+- Automation tests PASS when every `Test Completed. Result={Success}` line is there and `TEST COMPLETE. EXIT CODE: 0`
+- The smoke test can be flaky. On FAIL, retry once; treat it as a real failure only if both runs FAIL. Write down known flaky items here with dates
+- Save slots: the real save is `Saved/SaveGames/<Project>.sav`; the smoke test uses `<Project>_Smoke.sav`
+- How to add the smoke test to your game: `docs/smoke-test.md` in the harness repository
+
+## Long-running tasks
+After approving a `/ue-feature` plan, hand over the finish line with `/goal`. The judge only sees the conversation, so write the condition as "the table is on screen and it says ...".
+
+```
+/goal The ue-verifier table is on screen, and the build, automation tests, smoke test and load check all PASS. A SMOKE line that checks this task appears in the smoke-test log. The ROADMAP item is marked done. Stop if this is not met after 25 turns
+```
+
+- To stop early: `/goal clear`
+- `/rewind` only undoes Claude's own file edits. Files changed by shell commands or editor Python scripts (.uasset, maps) are not undone. Before big changes to maps or assets, ask the user whether to commit first

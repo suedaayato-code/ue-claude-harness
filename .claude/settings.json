@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(//c/Program Files/Epic Games/UE_5.8/**)"
+    ],
+    "ask": [
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(git checkout -- *)",
+      "Bash(git checkout .)",
+      "Bash(git restore *)",
+      "PowerShell(git reset --hard *)",
+      "PowerShell(git clean *)",
+      "PowerShell(git checkout -- *)",
+      "PowerShell(git checkout .)",
+      "PowerShell(git restore *)"
+    ]
+  }
+}
